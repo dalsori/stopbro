@@ -1,0 +1,61 @@
+# .stopbro.toml — configuración de stopbro
+# Todo lo que no aparezca aquí usa el valor por defecto: `stopbro config show`
+# imprime la configuración efectiva.
+
+# Vacío = detectar los lenguajes presentes en cada commit.
+languages = []
+
+auto_fix = true      # eslint --fix, prettier, ruff --fix, cargo fmt…
+tests = true         # tests rápidos antes del commit
+security = true      # secretos, SAST y dependencias
+ai = false           # revisión con IA (requiere ollama o una clave)
+
+block_commit = true  # false = solo avisa, no bloquea
+block_push = true
+allow_warnings = false
+minimum_coverage = 0
+
+exclude = ["**/vendor/**", "**/node_modules/**"]
+
+[commit]
+conventional = true
+require_scope = false
+max_subject = 72
+# scopes = ["auth", "api", "core"]   # vacío = cualquiera
+
+[push]
+tests = true
+coverage = false
+security = true
+benchmarks = false
+# protected = ["main", "master"]
+
+[security_scan]
+secrets = true       # escáner propio, sin dependencias externas
+gitleaks = true      # si está instalado
+semgrep = true       # si está instalado
+semgrep_config = "p/default"   # o "p/security-audit", o un .semgrep.yml propio
+trivy = false
+deps = true          # npm audit / cargo audit / pip-audit / osv-scanner
+fail_on = "high"
+allowlist = []
+
+[ai_cfg]
+provider = "ollama"                  # ollama | anthropic | openai | gemini
+model = "qwen2.5-coder:7b"
+endpoint = "http://localhost:11434"  # solo ollama
+# api_key_env = "ANTHROPIC_API_KEY"  # el nombre de la variable, nunca la clave
+max_diff_bytes = 60000
+timeout_secs = 90
+block_on = "high"
+
+[hooks]
+pre_commit = true
+commit_msg = true
+pre_push = true
+
+# Ajustes por lenguaje. Cada campo sustituye al comando por defecto;
+# "" desactiva esa fase.
+# [lang.typescript]
+# test = "vitest run --passWithNoTests --changed"
+# build = "tsc --noEmit -p tsconfig.build.json"
