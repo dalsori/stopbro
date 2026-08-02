@@ -1,6 +1,6 @@
 [package]
 name = "stopbro"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Un guardián entre tú y un mal commit: formato, lint, tests, secretos, SAST e IA en los hooks de git."
 license-file = "LICENSE"

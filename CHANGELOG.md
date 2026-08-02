@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.1.1
+
+- La auditoría de dependencias de JavaScript usa el gestor del proyecto:
+  npm, pnpm, yarn (classic y berry) o bun.
+- `doctor` y `plugins` solo piden las herramientas que el proyecto usa y
+  sugieren la orden de instalación de su gestor (`pnpm add -D`,
+  `uv tool install`…).
+- Los comandos personalizados de `.stopbro.toml` se resuelven donde el
+  lenguaje busca los suyos (`node_modules/.bin`, `.venv/bin`, `vendor/bin`).
+
 ## 0.1.0
 
 Primera versión.

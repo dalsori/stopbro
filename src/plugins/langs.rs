@@ -4,22 +4,21 @@ use super::{Cmd, LanguagePlugin, Spec, ToolInfo};
 use crate::parse::Fmt;
 use crate::tool::Via;
 
+static PRETTIER_CFG: &[&str] = &[
+    ".prettierrc",
+    ".prettierrc.json",
+    ".prettierrc.js",
+    ".prettierrc.cjs",
+    ".prettierrc.yaml",
+    ".prettierrc.yml",
+    "prettier.config.js",
+    "prettier.config.mjs",
+    "package.json#prettier",
+];
+
 static TS_FORMAT: &[Cmd] = &[
     Cmd::new("prettier", &["--write", "--log-level=warn"], Via::Js)
-        .needs(
-            &[
-                ".prettierrc",
-                ".prettierrc.json",
-                ".prettierrc.js",
-                ".prettierrc.cjs",
-                ".prettierrc.yaml",
-                ".prettierrc.yml",
-                "prettier.config.js",
-                "prettier.config.mjs",
-                "package.json#prettier",
-            ],
-            "el proyecto no usa prettier",
-        )
+        .needs(PRETTIER_CFG, "el proyecto no usa prettier")
         .per_file(),
 ];
 
@@ -114,38 +113,28 @@ static TS_TEST_FULL: &[Cmd] = &[
     ),
 ];
 
-static TS_AUDIT: &[Cmd] = &[Cmd::new(
-    "npm",
-    &["audit", "--audit-level=high", "--omit=dev"],
-    Via::Bin,
-)
-.needs(&["package-lock.json"], "no hay package-lock.json")];
+/// Ficheros de bloqueo que habilitan la auditoría de dependencias.
+static JS_LOCKS: &[&str] = &[
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+];
+
+static TS_AUDIT: &[Cmd] =
+    &[Cmd::dynamic("audit", crate::pkgm::js_audit).needs(JS_LOCKS, "no hay fichero de bloqueo")];
 
 static JS_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "node",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "https://nodejs.org  ·  o: nvm install --lts",
-    },
-    ToolInfo {
-        bin: "eslint",
-        via: Via::Js,
-        version_arg: "--version",
-        install: "npm i -D eslint",
-    },
-    ToolInfo {
-        bin: "prettier",
-        via: Via::Js,
-        version_arg: "--version",
-        install: "npm i -D prettier",
-    },
-    ToolInfo {
-        bin: "tsc",
-        via: Via::Js,
-        version_arg: "--version",
-        install: "npm i -D typescript",
-    },
+    ToolInfo::new(
+        "node",
+        Via::Bin,
+        "--version",
+        "https://nodejs.org  ·  o: nvm install --lts",
+    ),
+    ToolInfo::new("eslint", Via::Js, "--version", "{add} eslint").needs(ESLINT_CFG),
+    ToolInfo::new("prettier", Via::Js, "--version", "{add} prettier").needs(PRETTIER_CFG),
+    ToolInfo::new("tsc", Via::Js, "--version", "{add} typescript").needs(&["tsconfig.json"]),
 ];
 
 static TYPESCRIPT: Spec = Spec {
@@ -153,6 +142,7 @@ static TYPESCRIPT: Spec = Spec {
     title: "TypeScript / JavaScript",
     exts: &["ts", "mts", "cts", "js", "mjs", "cjs"],
     markers: &["tsconfig.json", "package.json"],
+    via: Via::Js,
     format: TS_FORMAT,
     autofix: TS_AUTOFIX,
     lint: TS_LINT,
@@ -168,6 +158,7 @@ static REACT: Spec = Spec {
     title: "React",
     exts: &["tsx", "jsx"],
     markers: &["package.json"],
+    via: Via::Js,
     format: TS_FORMAT,
     autofix: TS_AUTOFIX,
     lint: TS_LINT,
@@ -198,6 +189,7 @@ static VUE: Spec = Spec {
     title: "Vue",
     exts: &["vue"],
     markers: &["vite.config.ts", "nuxt.config.ts"],
+    via: Via::Js,
     format: TS_FORMAT,
     autofix: TS_AUTOFIX,
     lint: VUE_LINT,
@@ -277,42 +269,17 @@ static PY_AUDIT: &[Cmd] = &[Cmd::new(
 )];
 
 static PY_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "python3",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "apt install python3  ·  brew install python",
-    },
-    ToolInfo {
-        bin: "ruff",
-        via: Via::Py,
-        version_arg: "--version",
-        install: "pip install ruff  ·  uv tool install ruff",
-    },
-    ToolInfo {
-        bin: "black",
-        via: Via::Py,
-        version_arg: "--version",
-        install: "pip install black",
-    },
-    ToolInfo {
-        bin: "mypy",
-        via: Via::Py,
-        version_arg: "--version",
-        install: "pip install mypy",
-    },
-    ToolInfo {
-        bin: "pytest",
-        via: Via::Py,
-        version_arg: "--version",
-        install: "pip install pytest",
-    },
-    ToolInfo {
-        bin: "pip-audit",
-        via: Via::Py,
-        version_arg: "--version",
-        install: "pip install pip-audit",
-    },
+    ToolInfo::new(
+        "python3",
+        Via::Bin,
+        "--version",
+        "apt install python3  ·  brew install python",
+    ),
+    ToolInfo::new("ruff", Via::Py, "--version", "{pip} ruff"),
+    ToolInfo::new("black", Via::Py, "--version", "{pip} black"),
+    ToolInfo::new("mypy", Via::Py, "--version", "{pip} mypy"),
+    ToolInfo::new("pytest", Via::Py, "--version", "{pip} pytest"),
+    ToolInfo::new("pip-audit", Via::Py, "--version", "{pip} pip-audit"),
 ];
 
 static PYTHON: Spec = Spec {
@@ -320,6 +287,7 @@ static PYTHON: Spec = Spec {
     title: "Python",
     exts: &["py", "pyi"],
     markers: &["pyproject.toml", "requirements.txt", "setup.py"],
+    via: Via::Py,
     format: PY_FORMAT,
     autofix: PY_AUTOFIX,
     lint: PY_LINT,
@@ -357,24 +325,19 @@ static RS_AUDIT: &[Cmd] = &[Cmd::new("cargo", &["audit", "--quiet"], Via::Bin)
     .also("cargo-audit")];
 
 static RS_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "cargo",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "https://rustup.rs",
-    },
-    ToolInfo {
-        bin: "cargo-clippy",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "rustup component add clippy",
-    },
-    ToolInfo {
-        bin: "cargo-audit",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "cargo install cargo-audit",
-    },
+    ToolInfo::new("cargo", Via::Bin, "--version", "https://rustup.rs"),
+    ToolInfo::new(
+        "cargo-clippy",
+        Via::Bin,
+        "--version",
+        "rustup component add clippy",
+    ),
+    ToolInfo::new(
+        "cargo-audit",
+        Via::Bin,
+        "--version",
+        "cargo install cargo-audit",
+    ),
 ];
 
 static RUST: Spec = Spec {
@@ -382,6 +345,7 @@ static RUST: Spec = Spec {
     title: "Rust",
     exts: &["rs"],
     markers: &["Cargo.toml"],
+    via: Via::Bin,
     format: RS_FORMAT,
     autofix: &[],
     lint: RS_LINT,
@@ -423,24 +387,19 @@ static GO_AUDIT: &[Cmd] = &[Cmd::new("govulncheck", &["./..."], Via::Bin)
     .also("govulncheck")];
 
 static GO_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "go",
-        via: Via::Bin,
-        version_arg: "version",
-        install: "https://go.dev/dl",
-    },
-    ToolInfo {
-        bin: "golangci-lint",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest",
-    },
-    ToolInfo {
-        bin: "govulncheck",
-        via: Via::Bin,
-        version_arg: "-version",
-        install: "go install golang.org/x/vuln/cmd/govulncheck@latest",
-    },
+    ToolInfo::new("go", Via::Bin, "version", "https://go.dev/dl"),
+    ToolInfo::new(
+        "golangci-lint",
+        Via::Bin,
+        "--version",
+        "go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest",
+    ),
+    ToolInfo::new(
+        "govulncheck",
+        Via::Bin,
+        "-version",
+        "go install golang.org/x/vuln/cmd/govulncheck@latest",
+    ),
 ];
 
 static GO: Spec = Spec {
@@ -448,6 +407,7 @@ static GO: Spec = Spec {
     title: "Go",
     exts: &["go"],
     markers: &["go.mod"],
+    via: Via::Bin,
     format: GO_FORMAT,
     autofix: &[],
     lint: GO_LINT,
@@ -495,24 +455,19 @@ static PHP_AUDIT: &[Cmd] = &[
 ];
 
 static PHP_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "php",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "apt install php-cli  ·  brew install php",
-    },
-    ToolInfo {
-        bin: "composer",
-        via: Via::Bin,
-        version_arg: "--version",
-        install: "https://getcomposer.org",
-    },
-    ToolInfo {
-        bin: "phpstan",
-        via: Via::Php,
-        version_arg: "--version",
-        install: "composer require --dev phpstan/phpstan",
-    },
+    ToolInfo::new(
+        "php",
+        Via::Bin,
+        "--version",
+        "apt install php-cli  ·  brew install php",
+    ),
+    ToolInfo::new("composer", Via::Bin, "--version", "https://getcomposer.org"),
+    ToolInfo::new(
+        "phpstan",
+        Via::Php,
+        "--version",
+        "composer require --dev phpstan/phpstan",
+    ),
 ];
 
 static PHP: Spec = Spec {
@@ -520,6 +475,7 @@ static PHP: Spec = Spec {
     title: "PHP",
     exts: &["php"],
     markers: &["composer.json"],
+    via: Via::Php,
     format: PHP_FORMAT,
     autofix: &[],
     lint: PHP_LINT,
@@ -555,18 +511,18 @@ static JAVA_TEST_FULL: &[Cmd] = &[
 ];
 
 static JVM_TOOLS: &[ToolInfo] = &[
-    ToolInfo {
-        bin: "java",
-        via: Via::Bin,
-        version_arg: "-version",
-        install: "apt install default-jdk  ·  brew install openjdk",
-    },
-    ToolInfo {
-        bin: "mvn",
-        via: Via::Bin,
-        version_arg: "-v",
-        install: "apt install maven  ·  brew install maven",
-    },
+    ToolInfo::new(
+        "java",
+        Via::Bin,
+        "-version",
+        "apt install default-jdk  ·  brew install openjdk",
+    ),
+    ToolInfo::new(
+        "mvn",
+        Via::Bin,
+        "-v",
+        "apt install maven  ·  brew install maven",
+    ),
 ];
 
 static JAVA: Spec = Spec {
@@ -574,6 +530,7 @@ static JAVA: Spec = Spec {
     title: "Java",
     exts: &["java"],
     markers: &["pom.xml", "build.gradle", "build.gradle.kts"],
+    via: Via::Bin,
     format: &[],
     autofix: &[],
     lint: &[],
@@ -611,6 +568,7 @@ static KOTLIN: Spec = Spec {
     title: "Kotlin",
     exts: &["kt", "kts"],
     markers: &["build.gradle.kts"],
+    via: Via::Bin,
     format: KT_FORMAT,
     autofix: &[],
     lint: KT_LINT,
@@ -639,18 +597,19 @@ static CS_TEST_FULL: &[Cmd] = &[
         .needs(&["*.sln", "*.csproj"], "no hay solución ni proyecto"),
 ];
 
-static CS_TOOLS: &[ToolInfo] = &[ToolInfo {
-    bin: "dotnet",
-    via: Via::Bin,
-    version_arg: "--version",
-    install: "https://dotnet.microsoft.com/download",
-}];
+static CS_TOOLS: &[ToolInfo] = &[ToolInfo::new(
+    "dotnet",
+    Via::Bin,
+    "--version",
+    "https://dotnet.microsoft.com/download",
+)];
 
 static CSHARP: Spec = Spec {
     name: "csharp",
     title: "C#",
     exts: &["cs"],
     markers: &["*.csproj", "*.sln"],
+    via: Via::Bin,
     format: CS_FORMAT,
     autofix: &[],
     lint: &[],

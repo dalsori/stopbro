@@ -31,7 +31,7 @@ impl Out {
 pub enum Via {
     /// Directamente en el PATH.
     Bin,
-    /// `node_modules/.bin/x`, luego el PATH, luego `npx --no-install x`.
+    /// `node_modules/.bin/x`, luego el PATH, luego el gestor del proyecto.
     Js,
     /// `.venv/bin/x`, luego el PATH, luego `python -m x`.
     Py,
@@ -69,10 +69,7 @@ pub fn resolve(root: &Path, via: Via, name: &str) -> Option<Vec<String>> {
             if let Ok(p) = which::which(name) {
                 return Some(vec![p.to_string_lossy().into_owned()]);
             }
-            if which::which("npx").is_ok() && root.join("node_modules").exists() {
-                return Some(vec!["npx".into(), "--no-install".into(), name.into()]);
-            }
-            None
+            crate::pkgm::js(root).exec(root, name)
         }
         Via::Py => {
             if name == "python" || name == "python3" {

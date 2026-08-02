@@ -100,9 +100,9 @@ Detalle de cada uno: **[docs/USO.md](docs/USO.md)**.
 
 | Lenguaje | Formato | Lint | Compilación | Tests | Auditoría |
 |---|---|---|---|---|---|
-| TypeScript / JS | prettier | eslint | tsc | vitest · jest | npm audit |
-| React | prettier | eslint | tsc | vitest · jest | npm audit |
-| Vue | prettier | eslint | vue-tsc | vitest | npm audit |
+| TypeScript / JS | prettier | eslint | tsc | vitest · jest | npm · pnpm · yarn · bun |
+| React | prettier | eslint | tsc | vitest · jest | npm · pnpm · yarn · bun |
+| Vue | prettier | eslint | vue-tsc | vitest | npm · pnpm · yarn · bun |
 | Python | ruff · black | ruff · flake8 · mypy | py_compile | pytest | pip-audit |
 | Rust | cargo fmt | clippy | cargo check | cargo test | cargo audit |
 | Go | gofmt | golangci-lint · go vet | go build | go test | govulncheck |
@@ -117,7 +117,8 @@ activa solo si existe su configuración (`eslint.config.js`, `.prettierrc`,
 encuentra un diff de 4 000 líneas al hacer el primer commit.
 
 Las herramientas se buscan primero donde el proyecto las tiene
-(`node_modules/.bin`, `.venv/bin`, `vendor/bin`) y solo después en el `PATH`.
+(`node_modules/.bin`, `.venv/bin`, `vendor/bin`), después en el `PATH` y, en
+JavaScript, por último a través del gestor del proyecto (`pnpm exec`…).
 
 ---
 
@@ -145,8 +146,9 @@ Cuatro capas, todas opcionales salvo la primera:
 - **gitleaks** — segunda opinión sobre el índice.
 - **semgrep** — inyección SQL y de comandos, XSS, SSRF, path traversal,
   `eval`, deserialización insegura…
-- **Dependencias** — `npm audit`, `cargo audit`, `pip-audit`,
-  `composer audit`, `govulncheck`, `osv-scanner`, y `trivy` en el pre-push.
+- **Dependencias** — el `audit` del gestor que uses (npm, pnpm, yarn, bun),
+  `cargo audit`, `pip-audit`, `composer audit`, `govulncheck`,
+  `osv-scanner`, y `trivy` en el pre-push.
 
 `fail_on` decide a partir de qué severidad se bloquea. Una herramienta que no
 está instalada se informa como omitida, nunca como fallo. Y un fallo nunca se

@@ -10,6 +10,7 @@ mod git;
 mod hooks;
 mod parse;
 mod pipeline;
+mod pkgm;
 mod plugins;
 mod report;
 mod security;

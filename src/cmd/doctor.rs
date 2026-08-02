@@ -12,7 +12,7 @@ use std::path::Path;
 
 struct Missing {
     bin: &'static str,
-    install: &'static str,
+    install: String,
 }
 
 /// Herramientas transversales, no ligadas a un lenguaje.
@@ -46,7 +46,10 @@ pub fn run(root: &Path, rep: &Reporter, cfg: &Config, args: &DoctorArgs) -> Resu
             }
             None => {
                 rep.skip(bin, "no instalada");
-                missing.push(Missing { bin, install });
+                missing.push(Missing {
+                    bin,
+                    install: crate::pkgm::render(root, install),
+                });
             }
         }
     }
@@ -59,6 +62,9 @@ pub fn run(root: &Path, rep: &Reporter, cfg: &Config, args: &DoctorArgs) -> Resu
         }
         rep.group(p.title());
         for t in p.tools() {
+            if !t.relevant(root) {
+                continue;
+            }
             match tool::resolve(root, t.via, t.bin) {
                 Some(argv) => {
                     let v = tool::version(&argv[0], t.version_arg).unwrap_or_default();
@@ -68,7 +74,7 @@ pub fn run(root: &Path, rep: &Reporter, cfg: &Config, args: &DoctorArgs) -> Resu
                     rep.skip(t.bin, "no instalada");
                     missing.push(Missing {
                         bin: t.bin,
-                        install: t.install,
+                        install: crate::pkgm::render(root, t.install),
                     });
                 }
             }
@@ -133,7 +139,7 @@ pub fn run(root: &Path, rep: &Reporter, cfg: &Config, args: &DoctorArgs) -> Resu
     rep.warn(&format!("faltan {} herramienta(s)", missing.len()));
     if !args.install {
         for m in &missing {
-            rep.detail(Some(m.bin), None, m.install);
+            rep.detail(Some(m.bin), None, &m.install);
         }
         rep.blank();
         rep.info("`stopbro doctor --install` intenta instalarlas");

@@ -50,11 +50,18 @@ pub enum Outcome {
     },
 }
 
+/// Cómo se construye un comando que depende del proyecto (por ejemplo la
+/// auditoría, distinta en npm, pnpm, yarn y bun). El error se muestra tal cual
+/// como motivo de omisión.
+pub type Argv = fn(&Path) -> Result<Vec<String>, String>;
+
 /// Un comando concreto de una fase.
 pub struct Cmd {
     pub bin: &'static str,
     pub args: &'static [&'static str],
     pub via: Via,
+    /// Sustituye a `(via, bin)` cuando el ejecutable depende del proyecto.
+    pub argv: Option<Argv>,
     /// Al menos uno de estos ficheros debe existir para que el comando tenga
     pub needs: &'static [&'static str],
     /// Añadir al final la lista de ficheros del índice. Cuando es `false` la
@@ -72,12 +79,20 @@ impl Cmd {
             bin,
             args,
             via,
+            argv: None,
             needs: &[],
             per_file: false,
             fmt: Fmt::Exit,
             why: "sin configuración",
             also: "",
         }
+    }
+    /// Comando que se resuelve en tiempo de ejecución. `name` solo se usa en
+    /// los mensajes.
+    pub const fn dynamic(name: &'static str, argv: Argv) -> Self {
+        let mut c = Cmd::new(name, &[], Via::Bin);
+        c.argv = Some(argv);
+        c
     }
     pub const fn also(mut self, bin: &'static str) -> Self {
         self.also = bin;
@@ -103,8 +118,37 @@ pub struct ToolInfo {
     pub bin: &'static str,
     pub via: Via,
     pub version_arg: &'static str,
-    /// Cómo instalarla. Se muestra, nunca se ejecuta sin permiso.
+    /// Cómo instalarla. Se muestra, nunca se ejecuta sin permiso. `{add}` y
+    /// `{pip}` se sustituyen por las órdenes del gestor que use el proyecto.
     pub install: &'static str,
+    /// Ficheros que indican que el proyecto usa esta herramienta. Vacío = se
+    /// comprueba siempre.
+    pub needs: &'static [&'static str],
+}
+
+impl ToolInfo {
+    pub const fn new(
+        bin: &'static str,
+        via: Via,
+        version_arg: &'static str,
+        install: &'static str,
+    ) -> Self {
+        ToolInfo {
+            bin,
+            via,
+            version_arg,
+            install,
+            needs: &[],
+        }
+    }
+    pub const fn needs(mut self, n: &'static [&'static str]) -> Self {
+        self.needs = n;
+        self
+    }
+    /// ¿Tiene sentido pedirle esta herramienta a este proyecto?
+    pub fn relevant(&self, root: &Path) -> bool {
+        needs_ok(root, self.needs)
+    }
 }
 
 /// Descripción declarativa de un lenguaje.
@@ -114,6 +158,9 @@ pub struct Spec {
     pub exts: &'static [&'static str],
     /// Ficheros en la raíz que delatan el lenguaje aunque el commit no toque
     pub markers: &'static [&'static str],
+    /// Dónde se buscan los ejecutables de este lenguaje, incluidos los
+    /// comandos que ponga el usuario en `.stopbro.toml`.
+    pub via: Via,
     /// Formateadores: se aplican siempre que `auto_fix` esté activo.
     pub format: &'static [Cmd],
     /// Correcciones del linter: solo si el lint ha encontrado algo.
@@ -145,8 +192,9 @@ pub trait LanguagePlugin {
     fn security(&self, ctx: &Ctx) -> Outcome;
 }
 
-/// ¿Se cumplen los requisitos de configuración de un comando?
-fn needs_ok(root: &Path, needs: &[&str]) -> bool {
+/// ¿Se cumplen los requisitos de configuración de un comando? Además de rutas
+/// admite `*.ext` y `fichero#clave.anidada` (JSON y TOML).
+pub fn needs_ok(root: &Path, needs: &[&str]) -> bool {
     if needs.is_empty() {
         return true;
     }
@@ -160,17 +208,40 @@ fn needs_ok(root: &Path, needs: &[&str]) -> bool {
                 .unwrap_or(false);
         }
         match n.split_once('#') {
-            Some((file, key)) => std::fs::read_to_string(root.join(file))
-                .ok()
-                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                .map(|v| json_has_path(&v, key))
-                .unwrap_or(false),
+            Some((file, key)) => has_key(root, file, key),
             None => root.join(n).exists(),
         }
     })
 }
 
+fn has_key(root: &Path, file: &str, key: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+        return false;
+    };
+    if file.ends_with(".toml") {
+        return toml::from_str::<toml::Value>(&text)
+            .ok()
+            .map(|v| toml_has_path(&v, key))
+            .unwrap_or(false);
+    }
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .map(|v| json_has_path(&v, key))
+        .unwrap_or(false)
+}
+
 fn json_has_path(v: &serde_json::Value, path: &str) -> bool {
+    let mut cur = v;
+    for part in path.split('.') {
+        match cur.get(part) {
+            Some(next) => cur = next,
+            None => return false,
+        }
+    }
+    true
+}
+
+fn toml_has_path(v: &toml::Value, path: &str) -> bool {
     let mut cur = v;
     for part in path.split('.') {
         match cur.get(part) {
@@ -201,6 +272,15 @@ fn user_override(ctx: &Ctx, name: &str, phase: &str) -> Option<Option<String>> {
     })
 }
 
+/// Localiza el ejecutable de un comando, estático o dinámico. El error es el
+/// motivo de omisión que se muestra.
+fn resolve_cmd(root: &Path, c: &Cmd) -> Result<Vec<String>, String> {
+    if let Some(f) = c.argv {
+        return f(root);
+    }
+    tool::resolve(root, c.via, c.bin).ok_or_else(|| format!("{} no está instalado", c.bin))
+}
+
 /// Ejecuta los comandos de una fase hasta el primer fallo.
 fn run_cmds(ctx: &Ctx, cmds: &[Cmd], collect: bool) -> Outcome {
     if cmds.is_empty() {
@@ -218,9 +298,12 @@ fn run_cmds(ctx: &Ctx, cmds: &[Cmd], collect: bool) -> Outcome {
             skips.push(format!("{} no está instalado", c.also));
             continue;
         }
-        let Some(mut argv) = tool::resolve(ctx.root, c.via, c.bin) else {
-            skips.push(format!("{} no está instalado", c.bin));
-            continue;
+        let mut argv = match resolve_cmd(ctx.root, c) {
+            Ok(a) => a,
+            Err(e) => {
+                skips.push(e);
+                continue;
+            }
         };
         argv.extend(c.args.iter().map(|s| s.to_string()));
         let targets = if c.per_file {
@@ -286,9 +369,12 @@ fn collect_issues(ctx: &Ctx, cmds: &[Cmd]) -> Result<Vec<Issue>, Outcome> {
             skips.push(format!("{} no está instalado", c.also));
             continue;
         }
-        let Some(mut argv) = tool::resolve(ctx.root, c.via, c.bin) else {
-            skips.push(format!("{} no está instalado", c.bin));
-            continue;
+        let mut argv = match resolve_cmd(ctx.root, c) {
+            Ok(a) => a,
+            Err(e) => {
+                skips.push(e);
+                continue;
+            }
         };
         argv.extend(c.args.iter().map(|s| s.to_string()));
         if c.per_file {
@@ -358,7 +444,7 @@ impl LanguagePlugin for Spec {
             return Outcome::Skip("auto_fix desactivado".into());
         }
         if let Some(ov) = user_override(ctx, self.name, "format") {
-            return run_user(ctx, ov, "formateo");
+            return run_user(ctx, self.via, ov, "formateo");
         }
         let fixable = ctx.fixable();
         if fixable.is_empty() && !ctx.files.is_empty() {
@@ -379,7 +465,7 @@ impl LanguagePlugin for Spec {
 
     fn lint(&self, ctx: &Ctx) -> Outcome {
         if let Some(ov) = user_override(ctx, self.name, "lint") {
-            return run_user(ctx, ov, "lint");
+            return run_user(ctx, self.via, ov, "lint");
         }
         let before = match collect_issues(ctx, self.lint) {
             Ok(v) => v,
@@ -426,7 +512,7 @@ impl LanguagePlugin for Spec {
 
     fn build(&self, ctx: &Ctx) -> Outcome {
         if let Some(ov) = user_override(ctx, self.name, "build") {
-            return run_user(ctx, ov, "compilación");
+            return run_user(ctx, self.via, ov, "compilación");
         }
         run_cmds(ctx, self.build, false)
     }
@@ -436,7 +522,7 @@ impl LanguagePlugin for Spec {
             return Outcome::Skip("tests desactivados".into());
         }
         if let Some(ov) = user_override(ctx, self.name, "test") {
-            return run_user(ctx, ov, "tests");
+            return run_user(ctx, self.via, ov, "tests");
         }
         let cmds = match ctx.stage {
             Stage::Commit => self.test,
@@ -453,7 +539,7 @@ impl LanguagePlugin for Spec {
 
     fn security(&self, ctx: &Ctx) -> Outcome {
         if let Some(ov) = user_override(ctx, self.name, "security") {
-            return run_user(ctx, ov, "auditoría");
+            return run_user(ctx, self.via, ov, "auditoría");
         }
         run_cmds(ctx, self.audit, false)
     }
@@ -471,12 +557,13 @@ fn fail_issues(ctx: &Ctx, issues: Vec<Issue>, note: Option<String>) -> Outcome {
     }
 }
 
-/// Comando puesto por el usuario en `.stopbro.toml`.
-fn run_user(ctx: &Ctx, line: Option<String>, phase: &str) -> Outcome {
+/// Comando puesto por el usuario en `.stopbro.toml`. El ejecutable se busca
+/// donde el lenguaje busca los suyos (`node_modules/.bin`, `.venv/bin`…).
+fn run_user(ctx: &Ctx, via: Via, line: Option<String>, phase: &str) -> Outcome {
     let Some(line) = line else {
         return Outcome::Skip("desactivado en .stopbro.toml".into());
     };
-    let Some(argv) = tool::resolve_user_cmd(ctx.root, Via::Bin, &line) else {
+    let Some(argv) = tool::resolve_user_cmd(ctx.root, via, &line) else {
         return Outcome::Skip(format!("comando de {phase} no encontrado: {line}"));
     };
     match tool::run(ctx.root, &argv) {

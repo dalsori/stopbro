@@ -81,7 +81,7 @@ pub fn init(root: &Path, rep: &Reporter, args: &InitArgs) -> Result<Code> {
             let faltan: Vec<&str> = p
                 .tools()
                 .iter()
-                .filter(|t| tool::resolve(root, t.via, t.bin).is_none())
+                .filter(|t| t.relevant(root) && tool::resolve(root, t.via, t.bin).is_none())
                 .map(|t| t.bin)
                 .collect();
             if faltan.is_empty() {
@@ -226,12 +226,18 @@ pub fn plugins_cmd(root: &Path, rep: &Reporter, cfg: &Config, args: &PluginsArgs
         rep.group(&format!("{} — {estado}", p.title()));
         rep.info(&format!("extensiones: {}", p.exts().join(", ")));
         for t in p.tools() {
+            if present && !t.relevant(root) {
+                continue;
+            }
             match tool::resolve(root, t.via, t.bin) {
                 Some(argv) => {
                     let v = tool::version(&argv[0], t.version_arg).unwrap_or_default();
                     rep.ok(t.bin, Some(&v));
                 }
-                None => rep.skip(t.bin, &format!("falta · {}", t.install)),
+                None => rep.skip(
+                    t.bin,
+                    &format!("falta · {}", crate::pkgm::render(root, t.install)),
+                ),
             }
         }
         mostrados += 1;
